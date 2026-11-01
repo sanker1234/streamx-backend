@@ -1,3 +1,4 @@
 node_modules
 .env
-.DS_Storevault-minted-links.json
+.DS_Store
+vault-minted-links.json
