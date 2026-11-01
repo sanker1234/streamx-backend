@@ -1,0 +1,97 @@
+[
+  {
+    "id": "hdhub4u",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "uhdmovies",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "moviesdrive",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "moviesmod",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "4khdhub",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "castletv",
+    "enabled": true,
+    "installedAt": "2026-10-30T06:32:11.176Z"
+  },
+  {
+    "id": "yts",
+    "name": "YTS",
+    "version": "v1.1.1",
+    "enabled": true,
+    "installedAt": "2026-10-30T08:26:15.565Z",
+    "packageFile": "extensions_packages/yts.cs3",
+    "packageSizeBytes": 43876,
+    "sha256": null,
+    "packageVerified": false,
+    "installationType": "adapter-mapped",
+    "executionEngine": "node-adapter"
+  },
+  {
+    "id": "allmovieland",
+    "name": "AllMovieLand",
+    "version": "v1.2.5",
+    "enabled": true,
+    "installedAt": "2026-10-30T07:59:37.607Z",
+    "packageFile": "extensions_packages/allmovieland.cs3",
+    "packageSizeBytes": 85605,
+    "sha256": null,
+    "packageVerified": false,
+    "installationType": "adapter-mapped",
+    "executionEngine": "dalvik-bytecode-pending"
+  },
+  {
+    "id": "netcinez",
+    "name": "Netcinez",
+    "version": "v1.0.5",
+    "enabled": true,
+    "installedAt": "2026-10-30T08:03:28.734Z",
+    "packageFile": "extensions_packages/netcinez.cs3",
+    "packageSizeBytes": 43438,
+    "sha256": null,
+    "packageVerified": false,
+    "installationType": "adapter-mapped",
+    "executionEngine": "dalvik-bytecode-pending"
+  },
+  {
+    "id": "hdmovie2",
+    "name": "Hdmovie2",
+    "version": "v1.0.6",
+    "enabled": true,
+    "installedAt": "2026-10-30T08:04:25.553Z",
+    "packageFile": "extensions_packages/hdmovie2.cs3",
+    "packageSizeBytes": 72257,
+    "sha256": null,
+    "packageVerified": false,
+    "installationType": "adapter-mapped",
+    "executionEngine": "node-adapter"
+  },
+  {
+    "id": "anichi",
+    "name": "Anichi",
+    "version": "v1.2.9",
+    "enabled": true,
+    "installedAt": "2026-10-30T10:21:09.593Z",
+    "packageFile": "extensions_packages/anichi.cs3",
+    "packageSizeBytes": 209794,
+    "sha256": null,
+    "packageVerified": false,
+    "installationType": "adapter-mapped",
+    "executionEngine": "dalvik-bytecode-pending"
+  }
+]

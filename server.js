@@ -7,6 +7,7 @@ import animeRoutes from "./routes/animeRoutes.js";
 import tmdbRoutes from "./routes/tmdbRoutes.js";
 import mangaRoutes from "./routes/mangaRoutes.js";
 import movieRoutes from "./routes/movieRoutes.js";
+import extensionRoutes from "./routes/extensionRoutes.js";
 
 const app = express();
 
@@ -22,6 +23,9 @@ app.get("/", (req, res) => {
     message: "StreamX Backend Running 🚀",
   });
 });
+
+// Extension System Routes
+app.use("/api/extensions", extensionRoutes);
 
 // Anime Routes
 app.use("/api/anime", animeRoutes);

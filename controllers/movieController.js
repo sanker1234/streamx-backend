@@ -56,19 +56,19 @@ export async function getStreamingSources(req, res) {
       }
     }
 
-    // Build the fallback chain
+    // Build the fallback chain — prioritized by sandbox compatibility and stability
     const order = [
       "vidlink",
-      "vidbolt",
-      "codespecters",
       "cinesrc",
-      "filmu",
       "vidcore",
-      "vidsrcsbs",
       "videm",
+      "filmu",
       "smashystream",
-      "twoembed",
       "embedmaster",
+      "vidbolt",
+      "twoembed",
+      "codespecters",
+      "vidsrcsbs",
       "streamflizo"
     ];
     const priorityList = [requestedServer, ...order.filter(s => s !== requestedServer)];
