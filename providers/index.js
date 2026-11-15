@@ -13,9 +13,13 @@ import { VidNestProvider } from "./vidnestProvider.js";
 import { AniLinkProvider } from "./anilinkProvider.js";
 import { VidSyncProvider } from "./vidsyncProvider.js";
 import { AniEmbedProvider } from "./aniembedProvider.js";
-// Reader registry — imported here so it is instantiated once at startup.
-// No providers are registered in Phase 1; they will be added in Phase 2+.
-import { readerRegistry, startReaderHealthChecks } from "./readerProviderRegistry.js"; // eslint-disable-line no-unused-vars
+// Reader registry & Vyla Provider
+import { readerRegistry, startReaderHealthChecks } from "./readerProviderRegistry.js";
+import { VylaReaderProvider } from "./vylaReaderProvider.js";
+
+// Register Vyla as priority 1 reader provider
+readerRegistry.register(new VylaReaderProvider(), 1);
+startReaderHealthChecks();
 
 
 class AniListMetadataProvider extends MetadataProvider {

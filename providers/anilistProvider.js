@@ -108,6 +108,8 @@ export function mapAniListMedia(item, mediaType = "anime") {
     vote_average: item.averageScore ? parseFloat((item.averageScore / 10).toFixed(1)) : 0.0,
     vote_count: item.popularity || 0,
     popularity: item.popularity || 0,
+    cover: item.coverImage?.extraLarge || item.coverImage?.large || "",
+    poster: item.coverImage?.extraLarge || item.coverImage?.large || "",
     poster_path: item.coverImage?.extraLarge || item.coverImage?.large || "",
     backdrop_path: item.bannerImage || item.coverImage?.extraLarge || item.coverImage?.large || "",
     genres: (item.genres || []).map(g => (typeof g === "string" ? { name: g } : g)),
@@ -658,6 +660,8 @@ function mapMangaItem(item) {
     vote_average: item.averageScore ? parseFloat((item.averageScore / 10).toFixed(1)) : 0.0,
     vote_count: item.popularity || 0,
     popularity: item.popularity || 0,
+    cover: item.coverImage?.extraLarge || item.coverImage?.large || "",
+    poster: item.coverImage?.extraLarge || item.coverImage?.large || "",
     poster_path: item.coverImage?.extraLarge || item.coverImage?.large || "",
     backdrop_path: item.bannerImage || item.coverImage?.extraLarge || item.coverImage?.large || "",
     genres: (item.genres || []).map(g => ({ name: g })),
@@ -760,27 +764,33 @@ function mapMangaDetails(item) {
  * @param {string}   [opts.countryOfOrigin] - ISO code: KR=manhwa, CN=manhua
  * @param {string}   [opts.format]          - e.g. "MANGA", "ONE_SHOT"
  */
-export async function fetchMangaList({ page = 1, perPage = 20, sort, status, countryOfOrigin, format } = {}) {
+export async function fetchMangaList({ page = 1, perPage = 20, search, sort, status, countryOfOrigin, format, genre } = {}) {
+  const hasSearch  = search != null && search.trim() !== "";
   const hasCountry = countryOfOrigin != null && countryOfOrigin !== "";
   const hasStatus  = status != null && status !== "";
   const hasSort    = sort != null && (Array.isArray(sort) ? sort.length > 0 : true);
   const hasFormat  = format != null && format !== "";
+  const hasGenre   = genre != null && genre !== "" && genre.toLowerCase() !== "all";
 
   const varDecls = [
     "$page: Int",
     "$perPage: Int",
+    hasSearch  && "$search: String",
     hasSort    && "$sort: [MediaSort]",
     hasStatus  && "$status: MediaStatus",
     hasCountry && "$countryOfOrigin: CountryCode",
     hasFormat  && "$format: MediaFormat",
+    hasGenre   && "$genre: String",
   ].filter(Boolean).join(", ");
 
   const mediaArgs = [
     "type: MANGA",
+    hasSearch  && "search: $search",
     hasSort    && "sort: $sort",
     hasStatus  && "status: $status",
     hasCountry && "countryOfOrigin: $countryOfOrigin",
     hasFormat  && "format: $format",
+    hasGenre   && "genre: $genre",
   ].filter(Boolean).join(", ");
 
   const query = `
@@ -800,10 +810,12 @@ export async function fetchMangaList({ page = 1, perPage = 20, sort, status, cou
   `;
 
   const variables = { page, perPage };
+  if (hasSearch)  variables.search          = search.trim();
   if (hasSort)    variables.sort            = sort;
   if (hasStatus)  variables.status          = status;
   if (hasCountry) variables.countryOfOrigin = countryOfOrigin;
   if (hasFormat)  variables.format          = format;
+  if (hasGenre)   variables.genre           = genre;
 
   const data = await queryAniList(query, variables);
   return {

@@ -189,6 +189,16 @@ class ReaderProviderRegistry {
     }
 
     const summary = errors.map(e => `${e.provider}: ${e.error}`).join("; ");
+    if (method === "chapterPages") {
+      return {
+        chapterId: args[0],
+        mangaId: args[1] || null,
+        pages: [],
+        total: 0,
+        provider: "none",
+        message: "No pages found for this chapter."
+      };
+    }
     throw new Error(`[ReaderRegistry] All providers failed for ${method}(). Errors: ${summary}`);
   }
 

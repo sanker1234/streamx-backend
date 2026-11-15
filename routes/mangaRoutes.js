@@ -9,15 +9,20 @@ const router = express.Router();
 
 // ── Metadata (AniList) ────────────────────────────────────────────────────────
 router.get("/trending",   mangaController.getTrending);
+router.get("/latest",     mangaController.getLatest);
 router.get("/popular",    mangaController.getPopular);
+router.get("/top-rated",  mangaController.getTopRated);
 router.get("/manhwa",     mangaController.getManhwa);
 router.get("/manhua",     mangaController.getManhua);
+router.get("/novels",     mangaController.getNovels);
 router.get("/search",     mangaController.getSearch);
 router.get("/details/:id", mangaController.getDetails);
 
 // ── Chapters & Pages (ReaderProvider registry with fallback) ─────────────────
 router.get("/chapters/:id",       mangaController.getChapters);
 router.get("/pages/:chapterId",   mangaController.getChapterPages);
+router.get("/read/:mangaId/:chapterId", mangaController.getChapterPages);
+router.get("/image",              mangaController.proxyMangaImage);
 
 // ── Provider Management ───────────────────────────────────────────────────────
 router.get("/providers/health",   mangaController.getProvidersHealth);

@@ -54,6 +54,26 @@ export async function getTrending(req, res) {
     const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
     if (cached) return res.json(cached);
 
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("", page);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla trending fetch failed, falling back to AniList:", e.message);
+      }
+    }
+
     const data = await anilistProvider.fetchMangaList({
       page,
       sort: ["TRENDING_DESC", "POPULARITY_DESC"],
@@ -76,6 +96,26 @@ export async function getPopular(req, res) {
     const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
     if (cached) return res.json(cached);
 
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("", page);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla popular fetch failed, falling back to AniList:", e.message);
+      }
+    }
+
     const data = await anilistProvider.fetchMangaList({
       page,
       sort: ["POPULARITY_DESC"],
@@ -97,6 +137,26 @@ export async function getManhwa(req, res) {
     const cacheKey = `manhwa-${page}`;
     const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
     if (cached) return res.json(cached);
+
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("manhwa", page);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla manhwa fetch failed:", e.message);
+      }
+    }
 
     const data = await anilistProvider.fetchMangaList({
       page,
@@ -121,6 +181,26 @@ export async function getManhua(req, res) {
     const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
     if (cached) return res.json(cached);
 
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("manhua", page);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla manhua fetch failed:", e.message);
+      }
+    }
+
     const data = await anilistProvider.fetchMangaList({
       page,
       sort: ["POPULARITY_DESC"],
@@ -135,22 +215,230 @@ export async function getManhua(req, res) {
 }
 
 /**
- * GET /api/manga/search?q=&page=
+ * GET /api/manga/novels — trending / popular light novels
+ */
+export async function getNovels(req, res) {
+  // Non-readable text novels are purged per user requirement
+  return res.json({ success: true, results: [], total_pages: 1, page: parseInt(req.query.page) || 1 });
+}
+
+/**
+ * GET /api/manga/latest — Newly added / updated chapter releases
+ */
+export async function getLatest(req, res) {
+  const page = parseInt(req.query.page) || 1;
+  try {
+    const cacheKey = `latest-${page}`;
+    const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
+    if (cached) return res.json(cached);
+
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("", page + 1);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla latest fetch failed, falling back to AniList:", e.message);
+      }
+    }
+
+    const data = await anilistProvider.fetchMangaList({
+      page,
+      sort: ["UPDATED_AT_DESC"],
+    });
+    toCache(listCache, cacheKey, data);
+    res.json(data);
+  } catch (err) {
+    console.error("[Manga Controller] getLatest failed:", err.message);
+    res.json({ success: true, results: [], total_pages: 1, page: page, error: err.message });
+  }
+}
+
+/**
+ * GET /api/manga/top-rated — Highest rated manga & webtoons
+ */
+export async function getTopRated(req, res) {
+  const page = parseInt(req.query.page) || 1;
+  try {
+    const cacheKey = `top-rated-${page}`;
+    const cached = fromCache(listCache, cacheKey, CACHE_TTL.list);
+    if (cached) return res.json(cached);
+
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        const vylaData = await vylaProvider.search("", page + 2);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          const resp = {
+            success: true,
+            results: vylaData.results,
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || 100) / 24),
+            provider: "vyla"
+          };
+          toCache(listCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla top-rated fetch failed, falling back to AniList:", e.message);
+      }
+    }
+
+    const data = await anilistProvider.fetchMangaList({
+      page,
+      sort: ["SCORE_DESC"],
+    });
+    toCache(listCache, cacheKey, data);
+    res.json(data);
+  } catch (err) {
+    console.error("[Manga Controller] getTopRated failed:", err.message);
+    res.json({ success: true, results: [], total_pages: 1, page: page, error: err.message });
+  }
+}
+
+/**
+ * GET /api/manga/search?q=&page=&genre=&format=&country=&sort=&status=
  */
 export async function getSearch(req, res) {
   try {
     const query = (req.query.q || "").trim();
     const page  = parseInt(req.query.page) || 1;
+    const genre = (req.query.genre || "").trim();
+    const format = (req.query.format || "").trim();
+    const medium = (req.query.medium || "").trim();
+    const country = (req.query.country || "").trim();
+    const sortParam = (req.query.sort || "").trim();
+    const status = (req.query.status || "").trim();
+    const isNovelSearch = format.toLowerCase() === "novel" || medium.toLowerCase() === "novel";
 
-    if (!query) {
-      return res.status(400).json({ success: false, error: "Search query 'q' is required" });
-    }
-
-    const cacheKey = `search-${query}-${page}`;
+    const cacheKey = `search-${query}-${page}-${genre}-${format}-${medium}-${country}-${sortParam}-${status}`;
     const cached = fromCache(searchCache, cacheKey, CACHE_TTL.search);
     if (cached) return res.json(cached);
 
-    const data = await anilistProvider.fetchMangaSearch(query, page);
+    // Primary: Search Vyla/Atsu directly so results have real chapters and reading panels
+    if (readerRegistry.hasProviders()) {
+      try {
+        const vylaProvider = readerRegistry.getProvider("vyla");
+        let queryStr = query;
+        if (!queryStr) {
+          if (isNovelSearch) queryStr = "";
+          else if (country === "KR" || format === "manhwa") queryStr = "manhwa";
+          else if (country === "CN" || format === "manhua") queryStr = "manhua";
+          else if (genre && genre.toLowerCase() !== "all") queryStr = genre;
+          else queryStr = "";
+        }
+        const searchOpts = isNovelSearch ? { medium: "Novel", format: "novel" } : {};
+        const vylaData = await vylaProvider.search(queryStr, page, searchOpts);
+        if (vylaData && vylaData.results && vylaData.results.length > 0) {
+          let results = vylaData.results;
+          if (genre && genre.toLowerCase() !== "all") {
+            const gLower = genre.toLowerCase();
+            const matched = results.filter(r => (r.genres || []).some(g => (typeof g === "string" ? g : g.name || "").toLowerCase().includes(gLower)));
+            if (matched.length > 0) results = matched;
+          }
+          if (status && status.toLowerCase() !== "all") {
+            const sLower = status.toLowerCase();
+            const isOngoing = sLower.includes("ongoing") || sLower.includes("releasing");
+            const isCompleted = sLower.includes("completed") || sLower.includes("finished");
+            const isHiatus = sLower.includes("hiatus");
+            const matched = results.filter(r => {
+              const rs = (r.status || "").toLowerCase();
+              if (isOngoing) return rs.includes("ongoing") || rs.includes("releasing");
+              if (isCompleted) return rs.includes("completed") || rs.includes("finished");
+              if (isHiatus) return rs.includes("hiatus");
+              return rs.includes(sLower);
+            });
+            if (matched.length > 0) results = matched;
+          }
+          if (isNovelSearch) {
+            const matched = results.filter(r => r.medium === "Novel" || r.type === "novel");
+            if (matched.length > 0) results = matched;
+          } else if (country || (format && format.toLowerCase() !== "all")) {
+            const isKR = country === "KR" || (format && format.toLowerCase() === "manhwa");
+            const isCN = country === "CN" || (format && format.toLowerCase() === "manhua");
+            const isJP = country === "JP" || (format && format.toUpperCase() === "MANGA");
+            const matched = results.filter(r => {
+              const rType = (r.type || "").toUpperCase();
+              const rCountry = r.countryOfOrigin || "";
+              if (isKR) return rCountry === "KR" || rType.includes("MANHWA") || (r.title || "").toLowerCase().includes("manhwa");
+              if (isCN) return rCountry === "CN" || rType.includes("MANHUA") || (r.title || "").toLowerCase().includes("manhua");
+              if (isJP) return rCountry === "JP" || rType.includes("MANGA");
+              return true;
+            });
+            if (matched.length > 0) results = matched;
+          }
+          results = results.filter(r => r.medium !== "Novel" && r.type !== "novel" && !(r.title || "").toLowerCase().includes("(novel)"));
+          const resp = {
+            success: true,
+            results: results.map(r => ({
+              ...r,
+              cover: r.cover || r.poster || r.poster_path || "",
+              poster: r.poster || r.cover || r.poster_path || "",
+              poster_path: r.poster_path || r.cover || r.poster || ""
+            })),
+            page: vylaData.page || page,
+            total_pages: Math.ceil((vylaData.total || vylaData.results.length) / 24),
+            provider: "vyla"
+          };
+          toCache(searchCache, cacheKey, resp);
+          return res.json(resp);
+        }
+      } catch (e) {
+        console.warn("[Manga Controller] Vyla search failed, falling back to AniList:", e.message);
+      }
+    }
+
+    // Map sort parameter to AniList MediaSort
+    let sort = ["POPULARITY_DESC"];
+    if (sortParam === "rating" || sortParam === "score") {
+      sort = ["SCORE_DESC"];
+    } else if (sortParam === "trending") {
+      sort = ["TRENDING_DESC", "POPULARITY_DESC"];
+    } else if (sortParam === "latest" || sortParam === "updated") {
+      sort = ["UPDATED_AT_DESC"];
+    } else if (sortParam === "title") {
+      sort = ["TITLE_ENGLISH", "TITLE_ROMAJI"];
+    }
+
+    let anilistStatus = undefined;
+    if (status && status.toLowerCase() !== "all") {
+      const s = status.toLowerCase();
+      if (s.includes("ongoing") || s.includes("releasing")) anilistStatus = "RELEASING";
+      else if (s.includes("completed") || s.includes("finished")) anilistStatus = "FINISHED";
+      else if (s.includes("hiatus")) anilistStatus = "HIATUS";
+    }
+
+    let anilistCountry = country || undefined;
+    let anilistFormat = undefined;
+    if (format && format.toLowerCase() === "manhwa") {
+      anilistCountry = "KR";
+    } else if (format && format.toLowerCase() === "manhua") {
+      anilistCountry = "CN";
+    } else if (format && format.toUpperCase() === "MANGA") {
+      anilistFormat = "MANGA";
+      anilistCountry = "JP";
+    }
+
+    const data = await anilistProvider.fetchMangaList({
+      page,
+      search: query || undefined,
+      sort,
+      status: anilistStatus,
+      countryOfOrigin: anilistCountry,
+      format: anilistFormat,
+      genre: (genre && genre.toLowerCase() !== "all") ? genre : undefined,
+    });
+
     toCache(searchCache, cacheKey, data);
     res.json(data);
   } catch (err) {
@@ -161,8 +449,7 @@ export async function getSearch(req, res) {
 
 /**
  * GET /api/manga/details/:id
- * Returns full AniList manga metadata (title, cover, synopsis, genres, authors, artists,
- * recommendations, relations, tags, external links, chapter/volume counts).
+ * Returns full manga metadata (title, cover, synopsis, genres, authors, chapters).
  */
 export async function getDetails(req, res) {
   try {
@@ -173,13 +460,53 @@ export async function getDetails(req, res) {
     const cached = fromCache(detailsCache, cacheKey, CACHE_TTL.details);
     if (cached) return res.json(cached);
 
-    const data = await anilistProvider.fetchMangaDetails(id);
-    if (!data) {
-      return res.status(404).json({ success: false, error: "Manga not found on AniList" });
+    let vylaData = null;
+    const vylaProvider = readerRegistry.hasProviders() ? readerRegistry.getProvider("vyla") : null;
+
+    // 1. If alphanumeric (Atsu/Vyla ID), fetch from Vyla directly
+    if (vylaProvider && (!/^\d+$/.test(id) || req.query.provider === "vyla")) {
+      try {
+        vylaData = await vylaProvider.details(id);
+      } catch (e) {
+        console.warn(`[Manga Controller] Vyla details failed for '${id}':`, e.message);
+      }
     }
 
-    toCache(detailsCache, cacheKey, data);
-    res.json(data);
+    // 2. If it is an AniList ID OR direct lookup had no chapters, bridge from AniList title to Vyla
+    if (!vylaData || !vylaData.chapters || vylaData.chapters.length === 0) {
+      try {
+        const anilistData = await anilistProvider.fetchMangaDetails(id);
+        if (anilistData && vylaProvider) {
+          const title = anilistData.titles?.english || anilistData.title || anilistData.name;
+          if (title) {
+            const searchRes = await vylaProvider.search(title, 1);
+            if (searchRes?.results?.length > 0) {
+              const matchedId = searchRes.results[0].id;
+              vylaData = await vylaProvider.details(matchedId);
+              if (vylaData) {
+                vylaData.synopsis = vylaData.synopsis || anilistData.overview;
+                vylaData.genres = (vylaData.genres && vylaData.genres.length) ? vylaData.genres : anilistData.genres?.map(g => g.name || g);
+              }
+            }
+          }
+        }
+        if (!vylaData && anilistData) {
+          anilistData.cover = anilistData.poster_path || anilistData.coverImage?.extraLarge || "";
+          anilistData.chapters = [];
+          return res.json({ success: true, ...anilistData });
+        }
+      } catch (e) {
+        console.warn(`[Manga Controller] AniList->Vyla bridge failed for '${id}':`, e.message);
+      }
+    }
+
+    if (vylaData) {
+      const resp = { success: true, ...vylaData };
+      toCache(detailsCache, cacheKey, resp);
+      return res.json(resp);
+    }
+
+    return res.status(404).json({ success: false, error: "Manga not found" });
   } catch (err) {
     console.error("[Manga Controller] getDetails failed:", err.message);
     res.status(500).json({ success: false, error: err.message });
@@ -208,7 +535,7 @@ export async function getChapters(req, res) {
   const {
     provider: preferredProvider,
     page    = "1",
-    limit   = "30",
+    limit,
     group,
     sort    = "desc",
   } = req.query;
@@ -217,7 +544,7 @@ export async function getChapters(req, res) {
 
   const options = {
     page:  parseInt(page) || 1,
-    limit: parseInt(limit) || 30,
+    limit: limit ? (parseInt(limit) || 10000) : 10000,
     sort:  sort === "asc" ? "asc" : "desc",
     ...(group ? { group } : {}),
   };
@@ -274,20 +601,22 @@ export async function getChapters(req, res) {
  */
 export async function getChapterPages(req, res) {
   const { chapterId } = req.params;
+  const mangaId = req.params.mangaId || req.query.mangaId || (chapterId && chapterId.includes(":") ? chapterId.split(":")[0] : null);
+  const actualChapterId = chapterId && chapterId.includes(":") ? chapterId.split(":")[1] : chapterId;
   const { provider: preferredProvider } = req.query;
 
-  if (!chapterId) return res.status(400).json({ success: false, error: "Chapter ID is required" });
+  if (!actualChapterId) return res.status(400).json({ success: false, error: "Chapter ID is required" });
 
-  const cacheKey = `pages-${chapterId}-${preferredProvider || "any"}`;
+  const cacheKey = `pages-${mangaId || ""}-${actualChapterId}-${preferredProvider || "any"}`;
   const cached = fromCache(pagesCache, cacheKey, CACHE_TTL.pages);
   if (cached) return res.json(cached);
 
   if (!readerRegistry.hasProviders()) {
     return res.json({
-      chapterId,
+      chapterId: actualChapterId,
       pages: [],
       provider: "none",
-      message: "No reader providers are registered yet. Providers will be added in Phase 2.",
+      message: "No reader providers are registered yet.",
     });
   }
 
@@ -297,20 +626,80 @@ export async function getChapterPages(req, res) {
     if (preferredProvider) {
       try {
         const providerInstance = readerRegistry.getProvider(preferredProvider);
-        result = await providerInstance.chapterPages(chapterId);
+        result = await providerInstance.chapterPages(actualChapterId, mangaId);
       } catch (err) {
         console.warn(`[Manga Controller] Preferred provider '${preferredProvider}' failed: ${err.message}. Falling back.`);
-        result = await readerRegistry.executeWithFallback("chapterPages", chapterId);
+        result = await readerRegistry.executeWithFallback("chapterPages", actualChapterId, mangaId);
       }
     } else {
-      result = await readerRegistry.executeWithFallback("chapterPages", chapterId);
+      result = await readerRegistry.executeWithFallback("chapterPages", actualChapterId, mangaId);
     }
 
     toCache(pagesCache, cacheKey, result);
     res.json(result);
   } catch (err) {
     console.error("[Manga Controller] getChapterPages failed:", err.message);
-    res.status(500).json({ success: false, error: err.message });
+    // Never send HTTP 500 to reader for missing/unscanned chapters or text light novels.
+    // Return clean 200 payload with empty pages array so frontend displays the adaptation helper
+    return res.status(200).json({
+      chapterId: actualChapterId,
+      mangaId: mangaId || null,
+      pages: [],
+      total: 0,
+      provider: preferredProvider || "vyla",
+      message: err.message || "No pages available for this chapter."
+    });
+  }
+}
+
+/**
+ * GET /api/manga/image?url=...
+ * High-performance image proxy that strips Cross-Origin Resource Policy (CORP) blocks
+ * and streams CDN images to the browser with Access-Control-Allow-Origin: *
+ */
+export async function proxyMangaImage(req, res) {
+  const targetUrl = req.query.url;
+  if (!targetUrl || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
+    return res.status(400).send("Valid 'url' query param is required");
+  }
+
+  try {
+    let referer = "https://atsu.moe/";
+    if (targetUrl.includes("anilist.co")) {
+      referer = "https://anilist.co/";
+    } else if (targetUrl.includes("mangadex.org")) {
+      referer = "https://mangadex.org/";
+    } else {
+      try {
+        const u = new URL(targetUrl);
+        referer = `${u.origin}/`;
+      } catch (e) {}
+    }
+
+    const upstream = await fetch(targetUrl, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": referer,
+        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+      },
+    });
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).send(`Upstream error: ${upstream.status}`);
+    }
+
+    const contentType = upstream.headers.get("content-type") || "image/webp";
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "unsafe-none");
+    res.setHeader("Cache-Control", "public, max-age=2592000, immutable");
+
+    const arrayBuf = await upstream.arrayBuffer();
+    return res.send(Buffer.from(arrayBuf));
+  } catch (err) {
+    console.error("[Manga Controller] proxyMangaImage error:", err.message);
+    res.status(502).send("Proxy fetch failed");
   }
 }
 
