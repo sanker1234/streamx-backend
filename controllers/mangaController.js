@@ -475,7 +475,17 @@ export async function getDetails(req, res) {
     // 2. If it is an AniList ID OR direct lookup had no chapters, bridge from AniList title to Vyla
     if (!vylaData || !vylaData.chapters || vylaData.chapters.length === 0) {
       try {
-        const anilistData = await anilistProvider.fetchMangaDetails(id);
+        let anilistData = null;
+        if (/^\d+$/.test(id)) {
+          anilistData = await anilistProvider.fetchMangaDetails(id);
+        } else if (req.query.title || req.query.q) {
+          const searchTitle = req.query.title || req.query.q;
+          const searchRes = await anilistProvider.fetchMangaList({ search: searchTitle, perPage: 1 });
+          if (searchRes?.results?.length > 0) {
+            anilistData = await anilistProvider.fetchMangaDetails(searchRes.results[0].id);
+          }
+        }
+
         if (anilistData && vylaProvider) {
           const title = anilistData.titles?.english || anilistData.title || anilistData.name;
           if (title) {
@@ -506,7 +516,18 @@ export async function getDetails(req, res) {
       return res.json(resp);
     }
 
-    return res.status(404).json({ success: false, error: "Manga not found" });
+    // Graceful fallback: return a clean 200 payload instead of hard 404 to allow client reader and details modal to render without throwing
+    return res.status(200).json({
+      success: true,
+      id: id,
+      title: req.query.title || "Manga",
+      englishTitle: req.query.title || "Manga",
+      cover: req.query.cover || "",
+      synopsis: "Details temporarily unavailable from upstream provider.",
+      chapters: [],
+      provider: "none",
+      message: "Title details temporarily unavailable from upstream provider"
+    });
   } catch (err) {
     console.error("[Manga Controller] getDetails failed:", err.message);
     res.status(500).json({ success: false, error: err.message });

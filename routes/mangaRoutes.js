@@ -21,6 +21,7 @@ router.get("/details/:id", mangaController.getDetails);
 // ── Chapters & Pages (ReaderProvider registry with fallback) ─────────────────
 router.get("/chapters/:id",       mangaController.getChapters);
 router.get("/pages/:chapterId",   mangaController.getChapterPages);
+router.get("/read/:chapterId",    mangaController.getChapterPages);
 router.get("/read/:mangaId/:chapterId", mangaController.getChapterPages);
 router.get("/image",              mangaController.proxyMangaImage);
 
