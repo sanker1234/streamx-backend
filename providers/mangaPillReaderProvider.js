@@ -129,13 +129,15 @@ export class MangaPillReaderProvider extends ReaderProvider {
       let chMatch;
 
       while ((chMatch = chRegex.exec(html)) !== null) {
-        const chId = chMatch[1].trim();
+        const rawChId = chMatch[1].trim();
+        const chId = rawChId.replace(/\//g, "~");
         const chTitle = chMatch[2].replace(/<[^>]+>/g, "").trim();
         const num = this._parseChapterNum(chTitle);
         const scanlator = this._parseScanlator(chTitle);
         scanlatorsSet.add(scanlator);
 
         this._chapterMangaMap.set(chId, mangaId);
+        this._chapterMangaMap.set(rawChId, mangaId);
 
         chapters.push({
           id: chId,
@@ -217,7 +219,8 @@ export class MangaPillReaderProvider extends ReaderProvider {
    */
   async chapterPages(chapterId, mangaId) {
     try {
-      const res = await this._client.get(`/chapters/${chapterId}`);
+      const upstreamChapterId = (chapterId || "").replace(/~/g, "/");
+      const res = await this._client.get(`/chapters/${upstreamChapterId}`);
       const html = res.data;
       if (typeof html !== "string") throw new Error("Invalid chapter HTML response from MangaPill");
 

@@ -734,10 +734,21 @@ export async function getChapters(req, res) {
  * :chapterId is the provider-specific chapter ID.
  */
 export async function getChapterPages(req, res) {
-  const { chapterId } = req.params;
-  const mangaId = req.params.mangaId || req.query.mangaId || (chapterId && chapterId.includes(":") ? chapterId.split(":")[0] : null);
-  const actualChapterId = chapterId && chapterId.includes(":") ? chapterId.split(":")[1] : chapterId;
-  const { provider: preferredProvider } = req.query;
+  let rawChapterId = req.query.chapterId || req.params.chapterId;
+  let mangaId = req.query.mangaId || req.params.mangaId;
+
+  // Support wildcard paths (/read/*chapterPath or /pages/*chapterPath) where chapterId contains slashes
+  const wildPath = req.params.chapterPath || (req.params[0] ? req.params[0] : null);
+  if (!rawChapterId && wildPath) {
+    if (Array.isArray(wildPath)) {
+      rawChapterId = wildPath.join("/");
+    } else if (typeof wildPath === "string") {
+      rawChapterId = wildPath;
+    }
+  }
+
+  const actualChapterId = rawChapterId && rawChapterId.includes(":") ? rawChapterId.split(":")[1] : rawChapterId;
+  const preferredProvider = req.query.provider;
 
   if (!actualChapterId) return res.status(400).json({ success: false, error: "Chapter ID is required" });
 
@@ -760,7 +771,7 @@ export async function getChapterPages(req, res) {
     if (!targetProvider) {
       if (/^[0-9A-Z]{26}$/i.test(actualChapterId)) {
         targetProvider = "weebcentral";
-      } else if (/^\d+-\d+\//.test(actualChapterId)) {
+      } else if (/^\d+-\d+[~/]/.test(actualChapterId) || actualChapterId.includes("chapter-") || actualChapterId.includes("jujutsu-kaisen") || actualChapterId.includes("one-piece")) {
         targetProvider = "mangapill";
       } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actualChapterId)) {
         targetProvider = "mangadex";
@@ -809,7 +820,11 @@ export async function proxyMangaImage(req, res) {
 
   try {
     let referer = "https://atsu.moe/";
-    if (targetUrl.includes("anilist.co")) {
+    if (targetUrl.includes("readdetectiveconan.com") || targetUrl.includes("mangapill.com")) {
+      referer = "https://mangapill.com/";
+    } else if (targetUrl.includes("planeptune.us") || targetUrl.includes("weebcentral.com")) {
+      referer = "https://weebcentral.com/";
+    } else if (targetUrl.includes("anilist.co")) {
       referer = "https://anilist.co/";
     } else if (targetUrl.includes("mangadex.org")) {
       referer = "https://mangadex.org/";
