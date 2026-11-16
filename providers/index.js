@@ -13,12 +13,18 @@ import { VidNestProvider } from "./vidnestProvider.js";
 import { AniLinkProvider } from "./anilinkProvider.js";
 import { VidSyncProvider } from "./vidsyncProvider.js";
 import { AniEmbedProvider } from "./aniembedProvider.js";
-// Reader registry & Vyla Provider
+// Reader registry & Providers (Vyla + WeebCentral + MangaPill + MangaDex)
 import { readerRegistry, startReaderHealthChecks } from "./readerProviderRegistry.js";
 import { VylaReaderProvider } from "./vylaReaderProvider.js";
+import { WeebCentralReaderProvider } from "./weebCentralReaderProvider.js";
+import { MangaPillReaderProvider } from "./mangaPillReaderProvider.js";
+import { MangaDexReaderProvider } from "./mangaDexReaderProvider.js";
 
-// Register Vyla as priority 1 reader provider
+// Register providers in priority order:
 readerRegistry.register(new VylaReaderProvider(), 1);
+readerRegistry.register(new WeebCentralReaderProvider(), 2);
+readerRegistry.register(new MangaPillReaderProvider(), 3);
+readerRegistry.register(new MangaDexReaderProvider(), 4);
 startReaderHealthChecks();
 
 

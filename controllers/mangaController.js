@@ -449,80 +449,192 @@ export async function getSearch(req, res) {
 
 /**
  * GET /api/manga/details/:id
- * Returns full manga metadata (title, cover, synopsis, genres, authors, chapters).
+ * Returns full manga metadata (title, cover, synopsis, genres, authors, chapters, scanlators).
+ * Employs a resilient multi-provider cascade (Vyla / Atsu -> MangaDex -> AniList title bridge).
  */
 export async function getDetails(req, res) {
   try {
     const id = req.params.id;
     if (!id) return res.status(400).json({ success: false, error: "ID is required" });
 
-    const cacheKey = `details-${id}`;
+    const requestedTitle = (req.query.title || req.query.q || "").trim();
+    const requestedCover = (req.query.cover || "").trim();
+
+    const cacheKey = `details-${id}-${requestedTitle}`;
     const cached = fromCache(detailsCache, cacheKey, CACHE_TTL.details);
-    if (cached) return res.json(cached);
+    if (cached && cached.chapters && cached.chapters.length > 0) return res.json(cached);
 
-    let vylaData = null;
-    const vylaProvider = readerRegistry.hasProviders() ? readerRegistry.getProvider("vyla") : null;
+    let mangaData = null;
 
-    // 1. If alphanumeric (Atsu/Vyla ID), fetch from Vyla directly
+    const vylaProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("vyla") ? readerRegistry.getProvider("vyla") : null;
+    const weebcentralProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("weebcentral") ? readerRegistry.getProvider("weebcentral") : null;
+    const mangapillProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("mangapill") ? readerRegistry.getProvider("mangapill") : null;
+    const mangadexProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("mangadex") ? readerRegistry.getProvider("mangadex") : null;
+
+    // 1. If alphanumeric (Atsu/Vyla ID), try Vyla directly
     if (vylaProvider && (!/^\d+$/.test(id) || req.query.provider === "vyla")) {
       try {
-        vylaData = await vylaProvider.details(id);
+        const vData = await vylaProvider.details(id);
+        if (vData && vData.chapters && vData.chapters.length > 0) {
+          mangaData = vData;
+        }
       } catch (e) {
-        console.warn(`[Manga Controller] Vyla details failed for '${id}':`, e.message);
+        console.warn(`[Manga Controller] Vyla direct details failed for '${id}':`, e.message);
       }
     }
 
-    // 2. If it is an AniList ID OR direct lookup had no chapters, bridge from AniList title to Vyla
-    if (!vylaData || !vylaData.chapters || vylaData.chapters.length === 0) {
+    // 2. If id is a WeebCentral ULID (26 chars), try WeebCentral directly
+    if (!mangaData && weebcentralProvider && /^[0-9A-Z]{26}$/i.test(id)) {
       try {
-        let anilistData = null;
-        if (/^\d+$/.test(id)) {
-          anilistData = await anilistProvider.fetchMangaDetails(id);
-        } else if (req.query.title || req.query.q) {
-          const searchTitle = req.query.title || req.query.q;
-          const searchRes = await anilistProvider.fetchMangaList({ search: searchTitle, perPage: 1 });
-          if (searchRes?.results?.length > 0) {
-            anilistData = await anilistProvider.fetchMangaDetails(searchRes.results[0].id);
-          }
+        const wcData = await weebcentralProvider.details(id);
+        if (wcData && wcData.chapters && wcData.chapters.length > 0) {
+          mangaData = wcData;
         }
+      } catch (e) {
+        console.warn(`[Manga Controller] WeebCentral direct details failed for '${id}':`, e.message);
+      }
+    }
 
-        if (anilistData && vylaProvider) {
-          const title = anilistData.titles?.english || anilistData.title || anilistData.name;
-          if (title) {
-            const searchRes = await vylaProvider.search(title, 1);
-            if (searchRes?.results?.length > 0) {
-              const matchedId = searchRes.results[0].id;
-              vylaData = await vylaProvider.details(matchedId);
-              if (vylaData) {
-                vylaData.synopsis = vylaData.synopsis || anilistData.overview;
-                vylaData.genres = (vylaData.genres && vylaData.genres.length) ? vylaData.genres : anilistData.genres?.map(g => g.name || g);
+    // 3. If id is a MangaDex UUID, try MangaDex directly
+    if (!mangaData && mangadexProvider && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      try {
+        const mdData = await mangadexProvider.details(id);
+        if (mdData && mdData.chapters && mdData.chapters.length > 0) {
+          mangaData = mdData;
+        }
+      } catch (e) {
+        console.warn(`[Manga Controller] MangaDex UUID details failed for '${id}':`, e.message);
+      }
+    }
+
+    // 4. If still no chapters, resolve title via AniList or requestedTitle and bridge across multi-provider cascade
+    if (!mangaData || !mangaData.chapters || mangaData.chapters.length === 0) {
+      let titleToSearch = requestedTitle;
+      let anilistData = null;
+
+      if (/^\d+$/.test(id)) {
+        try {
+          anilistData = await anilistProvider.fetchMangaDetails(id);
+          if (anilistData) {
+            titleToSearch = anilistData.titles?.english || anilistData.title || anilistData.name || titleToSearch;
+          }
+        } catch (e) {
+          console.warn(`[Manga Controller] AniList lookup failed for '${id}':`, e.message);
+        }
+      } else if (!titleToSearch && vylaProvider) {
+        // Attempt getting metadata title from Vyla even if chapters failed
+        try {
+          const partial = await vylaProvider.details(id);
+          if (partial?.title) titleToSearch = partial.title;
+        } catch (_) {}
+      }
+
+      if (titleToSearch) {
+        // 4a. Primary Backup: WeebCentral (largest complete archive, zero Cloudflare challenge, uncompressed planeptune CDN panels)
+        if (weebcentralProvider) {
+          try {
+            const wcSearch = await weebcentralProvider.search(titleToSearch, 1);
+            if (wcSearch?.results?.length > 0) {
+              const matchedId = wcSearch.results[0].id;
+              const wcData = await weebcentralProvider.details(matchedId);
+              if (wcData && wcData.chapters && wcData.chapters.length > 0) {
+                mangaData = wcData;
+                if (anilistData) {
+                  mangaData.synopsis = anilistData.overview || mangaData.synopsis;
+                  mangaData.cover = anilistData.cover || mangaData.cover;
+                  mangaData.genres = (mangaData.genres && mangaData.genres.length) ? mangaData.genres : anilistData.genres?.map(g => g.name || g);
+                }
               }
             }
+          } catch (e) {
+            console.warn(`[Manga Controller] WeebCentral title bridge failed for '${titleToSearch}':`, e.message);
           }
         }
-        if (!vylaData && anilistData) {
-          anilistData.cover = anilistData.poster_path || anilistData.coverImage?.extraLarge || "";
-          anilistData.chapters = [];
-          return res.json({ success: true, ...anilistData });
+
+        // 4b. Secondary Backup: MangaPill (ultra-fast CDN panels, zero Cloudflare challenge)
+        if ((!mangaData || !mangaData.chapters || mangaData.chapters.length === 0) && mangapillProvider) {
+          try {
+            const mpSearch = await mangapillProvider.search(titleToSearch, 1);
+            if (mpSearch?.results?.length > 0) {
+              const matchedId = mpSearch.results[0].id;
+              const mpData = await mangapillProvider.details(matchedId);
+              if (mpData && mpData.chapters && mpData.chapters.length > 0) {
+                mangaData = mpData;
+                if (anilistData) {
+                  mangaData.synopsis = anilistData.overview || mangaData.synopsis;
+                  mangaData.cover = anilistData.cover || mangaData.cover;
+                }
+              }
+            }
+          } catch (e) {
+            console.warn(`[Manga Controller] MangaPill title bridge failed for '${titleToSearch}':`, e.message);
+          }
         }
-      } catch (e) {
-        console.warn(`[Manga Controller] AniList->Vyla bridge failed for '${id}':`, e.message);
+
+        // 4c. Tertiary Backup: MangaDex (scanlation groups, community translations)
+        if ((!mangaData || !mangaData.chapters || mangaData.chapters.length === 0) && mangadexProvider) {
+          try {
+            const mdSearch = await mangadexProvider.search(titleToSearch, 1, 5);
+            if (mdSearch?.results?.length > 0) {
+              const matchedId = mdSearch.results[0].id;
+              const mdData = await mangadexProvider.details(matchedId);
+              if (mdData && mdData.chapters && mdData.chapters.length > 0) {
+                mangaData = mdData;
+                if (anilistData) {
+                  mangaData.synopsis = anilistData.overview || mangaData.synopsis;
+                  mangaData.cover = anilistData.cover || mangaData.cover;
+                  mangaData.genres = (mangaData.genres && mangaData.genres.length) ? mangaData.genres : anilistData.genres?.map(g => g.name || g);
+                }
+              }
+            }
+          } catch (e) {
+            console.warn(`[Manga Controller] MangaDex title bridge failed for '${titleToSearch}':`, e.message);
+          }
+        }
+
+        // 4d. Quaternary Backup: Vyla by title
+        if ((!mangaData || !mangaData.chapters || mangaData.chapters.length === 0) && vylaProvider) {
+          try {
+            const vSearch = await vylaProvider.search(titleToSearch, 1);
+            if (vSearch?.results?.length > 0) {
+              const matchedId = vSearch.results[0].id;
+              const vData = await vylaProvider.details(matchedId);
+              if (vData && vData.chapters && vData.chapters.length > 0) {
+                mangaData = vData;
+                if (anilistData) {
+                  mangaData.synopsis = anilistData.overview || mangaData.synopsis;
+                  mangaData.cover = anilistData.cover || mangaData.cover;
+                }
+              }
+            }
+          } catch (e) {
+            console.warn(`[Manga Controller] Vyla title bridge failed for '${titleToSearch}':`, e.message);
+          }
+        }
+      }
+
+      // 3c. If chapters still not found, return AniList metadata if available
+      if (!mangaData && anilistData) {
+        anilistData.cover = anilistData.poster_path || anilistData.coverImage?.extraLarge || requestedCover || "";
+        anilistData.chapters = [];
+        return res.json({ success: true, ...anilistData });
       }
     }
 
-    if (vylaData) {
-      const resp = { success: true, ...vylaData };
+    if (mangaData) {
+      const resp = { success: true, ...mangaData };
+      if (requestedCover && !resp.cover) resp.cover = requestedCover;
       toCache(detailsCache, cacheKey, resp);
       return res.json(resp);
     }
 
-    // Graceful fallback: return a clean 200 payload instead of hard 404 to allow client reader and details modal to render without throwing
+    // Graceful fallback if completely unavailable
     return res.status(200).json({
       success: true,
       id: id,
-      title: req.query.title || "Manga",
-      englishTitle: req.query.title || "Manga",
-      cover: req.query.cover || "",
+      title: requestedTitle || "Manga",
+      englishTitle: requestedTitle || "Manga",
+      cover: requestedCover || "",
       synopsis: "Details temporarily unavailable from upstream provider.",
       chapters: [],
       provider: "none",
@@ -567,6 +679,7 @@ export async function getChapters(req, res) {
     page:  parseInt(page) || 1,
     limit: limit ? (parseInt(limit) || 10000) : 10000,
     sort:  sort === "asc" ? "asc" : "desc",
+    title: req.query.title || req.query.q || "",
     ...(group ? { group } : {}),
   };
 
@@ -643,13 +756,23 @@ export async function getChapterPages(req, res) {
 
   try {
     let result;
+    let targetProvider = preferredProvider;
+    if (!targetProvider) {
+      if (/^[0-9A-Z]{26}$/i.test(actualChapterId)) {
+        targetProvider = "weebcentral";
+      } else if (/^\d+-\d+\//.test(actualChapterId)) {
+        targetProvider = "mangapill";
+      } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actualChapterId)) {
+        targetProvider = "mangadex";
+      }
+    }
 
-    if (preferredProvider) {
+    if (targetProvider && readerRegistry.hasProvider(targetProvider)) {
       try {
-        const providerInstance = readerRegistry.getProvider(preferredProvider);
+        const providerInstance = readerRegistry.getProvider(targetProvider);
         result = await providerInstance.chapterPages(actualChapterId, mangaId);
       } catch (err) {
-        console.warn(`[Manga Controller] Preferred provider '${preferredProvider}' failed: ${err.message}. Falling back.`);
+        console.warn(`[Manga Controller] Target provider '${targetProvider}' failed: ${err.message}. Falling back.`);
         result = await readerRegistry.executeWithFallback("chapterPages", actualChapterId, mangaId);
       }
     } else {

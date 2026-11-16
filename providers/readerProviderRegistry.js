@@ -280,6 +280,15 @@ class ReaderProviderRegistry {
   hasProviders() {
     return this._providers.size > 0;
   }
+
+  /**
+   * True if specific provider is registered.
+   * @param {string} name
+   * @returns {boolean}
+   */
+  hasProvider(name) {
+    return this._providers.has(name);
+  }
 }
 
 // ── Helper: detect empty/useless results ──────────────────────────────────────
