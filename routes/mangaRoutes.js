@@ -17,9 +17,11 @@ router.get("/manhua",     mangaController.getManhua);
 router.get("/novels",     mangaController.getNovels);
 router.get("/search",     mangaController.getSearch);
 router.get("/details/:id", mangaController.getDetails);
+router.get("/details/*mangaPath", mangaController.getDetails);
 
 // ── Chapters & Pages (ReaderProvider registry with fallback) ─────────────────
 router.get("/chapters/:id",       mangaController.getChapters);
+router.get("/chapters/*mangaPath", mangaController.getChapters);
 router.get("/pages",              mangaController.getChapterPages);
 router.get("/pages/:chapterId",   mangaController.getChapterPages);
 router.get("/pages/*chapterPath", mangaController.getChapterPages);

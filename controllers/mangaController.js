@@ -454,11 +454,12 @@ export async function getSearch(req, res) {
  */
 export async function getDetails(req, res) {
   try {
-    const id = req.params.id;
+    const rawParam = req.params?.id || req.params?.mangaPath || (req.params && req.params[0]) || "";
+    const id = Array.isArray(rawParam) ? rawParam.join("/") : String(rawParam || "").trim();
     if (!id) return res.status(400).json({ success: false, error: "ID is required" });
 
-    const requestedTitle = (req.query.title || req.query.q || "").trim();
-    const requestedCover = (req.query.cover || "").trim();
+    const requestedTitle = String(req.query?.title || req.query?.q || "").trim();
+    const requestedCover = String(req.query?.cover || "").trim();
 
     const cacheKey = `details-${id}-${requestedTitle}`;
     const cached = fromCache(detailsCache, cacheKey, CACHE_TTL.details);
@@ -471,8 +472,20 @@ export async function getDetails(req, res) {
     const mangapillProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("mangapill") ? readerRegistry.getProvider("mangapill") : null;
     const mangadexProvider = readerRegistry.hasProviders() && readerRegistry.hasProvider("mangadex") ? readerRegistry.getProvider("mangadex") : null;
 
-    // 1. If alphanumeric (Atsu/Vyla ID), try Vyla directly
-    if (vylaProvider && (!/^\d+$/.test(id) || req.query.provider === "vyla")) {
+    // 1. If MangaPill ID (e.g. '2085/jujutsu-kaisen' or contains '/' or provider=mangapill), try MangaPill directly
+    if (mangapillProvider && (id.includes("/") || req.query.provider === "mangapill")) {
+      try {
+        const mpData = await mangapillProvider.details(id);
+        if (mpData && mpData.chapters && mpData.chapters.length > 0) {
+          mangaData = mpData;
+        }
+      } catch (e) {
+        console.warn(`[Manga Controller] MangaPill direct details failed for '${id}':`, e.message);
+      }
+    }
+
+    // 2. If alphanumeric (Atsu/Vyla ID), try Vyla directly
+    if (!mangaData && vylaProvider && (!/^\d+$/.test(id) || req.query.provider === "vyla")) {
       try {
         const vData = await vylaProvider.details(id);
         if (vData && vData.chapters && vData.chapters.length > 0) {
@@ -483,7 +496,7 @@ export async function getDetails(req, res) {
       }
     }
 
-    // 2. If id is a WeebCentral ULID (26 chars), try WeebCentral directly
+    // 3. If id is a WeebCentral ULID (26 chars), try WeebCentral directly
     if (!mangaData && weebcentralProvider && /^[0-9A-Z]{26}$/i.test(id)) {
       try {
         const wcData = await weebcentralProvider.details(id);
@@ -495,7 +508,7 @@ export async function getDetails(req, res) {
       }
     }
 
-    // 3. If id is a MangaDex UUID, try MangaDex directly
+    // 4. If id is a MangaDex UUID, try MangaDex directly
     if (!mangaData && mangadexProvider && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       try {
         const mdData = await mangadexProvider.details(id);
@@ -526,7 +539,9 @@ export async function getDetails(req, res) {
         try {
           const partial = await vylaProvider.details(id);
           if (partial?.title) titleToSearch = partial.title;
-        } catch (_) {}
+        } catch {
+          // Ignore fallback title lookup error
+        }
       }
 
       if (titleToSearch) {
@@ -664,7 +679,8 @@ export async function getDetails(req, res) {
  * or via a future mapping layer (Phase 4).
  */
 export async function getChapters(req, res) {
-  const { id } = req.params;
+  const rawParam = req.params?.id || req.params?.mangaPath || (req.params && req.params[0]) || "";
+  const id = Array.isArray(rawParam) ? rawParam.join("/") : String(rawParam || "").trim();
   const {
     provider: preferredProvider,
     page    = "1",
@@ -832,7 +848,9 @@ export async function proxyMangaImage(req, res) {
       try {
         const u = new URL(targetUrl);
         referer = `${u.origin}/`;
-      } catch (e) {}
+      } catch {
+        // Fallback default referer
+      }
     }
 
     const upstream = await fetch(targetUrl, {
