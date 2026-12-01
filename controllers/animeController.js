@@ -155,70 +155,144 @@ export async function getEpisodes(req, res) {
   const explicitProvider = req.query.provider ? req.query.provider.toLowerCase().trim() : null;
   const isExplicit = Boolean(explicitProvider && explicitProvider !== "auto" && explicitProvider !== "default");
   const requestedServer = isExplicit ? explicitProvider : "server1";
+  const availableServers = getAvailableServersList();
   console.log(`[Anime] Requested provider for episodes: ${requestedServer} (explicit: ${isExplicit})`);
+
+  const serverConf = serverMapping[requestedServer];
+  if (!serverConf) {
+    return res.status(400).json({
+      success: false,
+      errorType: "invalid_provider",
+      provider: requestedServer,
+      episodes: [],
+      availableServers,
+      error: `Unknown server '${requestedServer}'. Valid options: ${availableServers.join(", ")}`
+    });
+  }
 
   const cacheKey = `${id}-${requestedServer}`;
   if (episodesCache.has(cacheKey)) {
     const cached = episodesCache.get(cacheKey);
-    if (Date.now() - cached.ts < 10 * 60 * 1000) { // 10 mins
+    if (Date.now() - cached.ts < 10 * 60 * 1000 && Array.isArray(cached.data?.episodes) && cached.data.episodes.length > 0) {
       return res.json(cached.data);
     }
   }
 
-  // Active episodes provider: Server 1 (Anikoto) provides standard episode list and mapping
-  const order = ["server1"];
-  const priorityList = isExplicit && serverMapping[requestedServer]?.type === "anikoto" ? [requestedServer] : order;
-
+  const isEmbedServer = serverConf.type !== "anikoto";
   let resolvedEpisodes = null;
-  let resolvedProvider = null;
+  let sourceProvider = null;
+  let activeProvider = requestedServer;
   let lastError = null;
 
-  for (const srv of priorityList) {
-    console.log(`[Episodes Controller] Fetching episode list for AniList ID ${id} using ${srv}...`);
-    try {
-      const providerInstance = registry.get("anikoto", "episodes");
-      const data = await providerInstance.fetchEpisodes(id);
+  // 1. Try Anikoto first (authoritative for server1, and also supplies real episode titles for server2-9)
+  try {
+    console.log(`[Episodes Controller] Fetching episode list for AniList ID ${id} using ${requestedServer} (Anikoto lookup)...`);
+    const providerInstance = registry.get("anikoto", "episodes");
+    const data = await providerInstance.fetchEpisodes(id);
 
-      if (data && data.episodes && data.episodes.length > 0) {
-        resolvedEpisodes = data.episodes;
-        resolvedProvider = srv;
-        break;
+    if (data && Array.isArray(data.episodes) && data.episodes.length > 0) {
+      resolvedEpisodes = data.episodes;
+      sourceProvider = "anikoto";
+    }
+  } catch (err) {
+    console.warn(`[Episodes Controller] Anikoto episode list fetch failed for AniList ID ${id}: ${err.message}`);
+    lastError = err;
+  }
+
+  // 2. For AniList-ID embed servers (server2-9) or auto mode fallback when Anikoto failed/missing,
+  // resolve real aired episodes directly from AniList metadata (never fabricating unreleased episodes).
+  if (!resolvedEpisodes && (isEmbedServer || !isExplicit)) {
+    try {
+      const metadataProvider = registry.get("anime", "metadata");
+      const details = await metadataProvider.fetchDetails(id, "anime");
+      if (!details) {
+        return res.status(404).json({
+          success: false,
+          errorType: "not_found",
+          provider: requestedServer,
+          episodes: [],
+          availableServers,
+          error: `Anime with ID ${id} was not found.`
+        });
       }
-    } catch (err) {
-      console.warn(`[Episodes Controller] Server ${srv} episode list fetch failed for AniList ID ${id}: ${err.message}`);
-      lastError = err;
+
+      if (details.status === "NOT_YET_RELEASED") {
+        return res.status(200).json({
+          success: true,
+          provider: requestedServer,
+          sourceProvider: "anilist",
+          status: details.status,
+          episodes: [],
+          availableServers,
+          message: `${details.title} has not been released yet.`
+        });
+      }
+
+      if (Array.isArray(details.episodes_list) && details.episodes_list.length > 0) {
+        resolvedEpisodes = details.episodes_list.map(ep => ({
+          id: ep.id || `${id}-ep-${ep.episode_number}`,
+          episode_number: ep.episode_number,
+          title: ep.name || ep.title || `Episode ${ep.episode_number}`,
+          overview: ep.overview || "",
+          still: ep.still || "",
+          air_date: ep.air_date || ""
+        }));
+        sourceProvider = "anilist";
+        if (!isExplicit) {
+          const healthyEmbed = ["server3", "server4", "server6", "server7", "server8", "server9"].find(s => {
+            const key = serverMapping[s]?.provider;
+            return !providerStatus[key] || providerStatus[key].available !== false;
+          });
+          activeProvider = healthyEmbed || "server3";
+        }
+      }
+    } catch (metaErr) {
+      console.warn(`[Episodes Controller] AniList metadata fallback failed for ${id}:`, metaErr.message);
+      lastError = metaErr;
     }
   }
 
-  const availableServers = getAvailableServersList();
-  if (resolvedEpisodes) {
+  if (resolvedEpisodes && resolvedEpisodes.length > 0) {
     const responseData = {
-      provider: requestedServer || "server1",
+      success: true,
+      provider: activeProvider,
+      sourceProvider,
       episodes: resolvedEpisodes,
       availableServers
     };
-    const resolvedCacheKey = `${id}-${requestedServer || "server1"}`;
-    episodesCache.set(resolvedCacheKey, { data: responseData, ts: Date.now() });
+    episodesCache.set(`${id}-${activeProvider}`, { data: responseData, ts: Date.now() });
     return res.json(responseData);
   }
 
   console.error(`[Episodes Controller] Server ${requestedServer} failed to resolve episodes for AniList ID ${id}.`);
   return res.status(502).json({
     success: false,
+    errorType: lastError?.errorType || "provider_error",
     provider: requestedServer,
     episodes: [],
     availableServers,
-    error: `Server ${requestedServer} failed to resolve episodes: ${lastError ? lastError.message : "Episodes not found"}`
+    error: `Server ${requestedServer} failed to resolve episodes: ${lastError ? lastError.message : "No released episodes found"}`
   });
 }
 
 /**
  * Resolves episode identifier to a standard episode number
  */
-async function resolveEpisodeNumber(animeId, episodeId) {
+async function resolveEpisodeNumber(animeId, episodeId, fallbackEpNum = null) {
+  const epTokenMatch = String(episodeId || "").match(/^(?:\d+)-ep-(\d+)$/);
+  if (epTokenMatch) {
+    const num = parseInt(epTokenMatch[1]);
+    if (!isNaN(num) && num > 0) return num;
+  }
+
   const parsed = parseInt(episodeId);
   if (!isNaN(parsed) && parsed > 0 && parsed < 2000 && String(parsed) === String(episodeId)) {
     return parsed;
+  }
+
+  const explicitFallback = parseInt(fallbackEpNum);
+  if (!isNaN(explicitFallback) && explicitFallback > 0 && explicitFallback < 5000) {
+    return explicitFallback;
   }
 
   console.log(`[Episode Resolver] Mapping episodeId "${episodeId}" to episode number for animeId ${animeId}...`);
@@ -248,7 +322,7 @@ async function resolveEpisodeNumber(animeId, episodeId) {
     console.warn("[Episode Resolver] Anikoto fetch mapping fallback failed:", e.message);
   }
 
-  return !isNaN(parsed) && parsed > 0 ? parsed : 1;
+  return 1;
 }
 
 /**
@@ -257,6 +331,7 @@ async function resolveEpisodeNumber(animeId, episodeId) {
 export async function getEpisodeSources(req, res) {
   const episodeId = req.params.episodeId;
   const animeId = req.query.animeId || null;
+  const explicitEpNum = parseInt(req.query.episodeNumber);
   const explicitProvider = req.query.provider ? req.query.provider.toLowerCase().trim() : null;
   const isExplicit = Boolean(explicitProvider && explicitProvider !== "auto" && explicitProvider !== "default");
   const requestedServer = isExplicit ? explicitProvider : "server1";
@@ -264,7 +339,17 @@ export async function getEpisodeSources(req, res) {
 
   console.log(`[Anime Sources] Requested provider: ${requestedServer} (audio: ${requestedAudio})`);
 
-  const cacheKey = `${episodeId}-${requestedServer}-${animeId}-${requestedAudio}`;
+  if (isExplicit && !serverMapping[requestedServer]) {
+    return res.status(400).json({
+      success: false,
+      errorType: "invalid_provider",
+      provider: requestedServer,
+      sources: [],
+      error: `Unknown server '${requestedServer}'.`
+    });
+  }
+
+  const cacheKey = `${episodeId}-${requestedServer}-${animeId}-${requestedAudio}-${isNaN(explicitEpNum) ? "" : explicitEpNum}`;
   if (sourcesCache.has(cacheKey)) {
     const cached = sourcesCache.get(cacheKey);
     if (Date.now() - cached.ts < 5 * 60 * 1000) { // 5 mins
@@ -311,7 +396,7 @@ export async function getEpisodeSources(req, res) {
       } else if (["megavid", "vidcloud", "zokoanime", "anixo", "vidnest", "vidsync", "anilink", "aniembed", "vidbolt"].includes(srvType)) {
         // Embed Providers
         const providerInstance = registry.get(srvType, "episodes");
-        const epNum = await resolveEpisodeNumber(animeId, episodeId);
+        const epNum = await resolveEpisodeNumber(animeId, episodeId, explicitEpNum);
 
         // Validate audio mode according to provider capabilities
         if (!providerInstance.supportedAudioModes.includes(requestedAudio)) {

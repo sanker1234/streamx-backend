@@ -60,6 +60,7 @@ export async function proxyTMDB(req, res) {
                 ...req.query,
               },
               headers: TMDB_HEADERS,
+              httpsAgent,
               timeout: 8000,
             });
             const data = response.data;

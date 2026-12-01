@@ -29,6 +29,11 @@ const MEDIA_FRAGMENT = `
   bannerImage
   genres
   episodes
+  nextAiringEpisode {
+    episode
+    airingAt
+    timeUntilAiring
+  }
   status
   format
   countryOfOrigin
@@ -182,8 +187,12 @@ export function mapAniListDetails(item, mediaType = "anime") {
   // Season list (AniList uses 1 season per entry)
   norm.season_list = [{ season_number: 1, name: "Season 1" }];
 
-  // Generate a flat episode list from the episode count
-  const epCount = item.episodes || 12;
+  // Generate a flat episode list from real aired/known episode metadata (never fabricate 12 for unreleased)
+  const epCount = item.status === "NOT_YET_RELEASED"
+    ? 0
+    : (item.nextAiringEpisode?.episode > 1
+        ? item.nextAiringEpisode.episode - 1
+        : (item.episodes || 0));
   norm.episodes_list = Array.from({ length: epCount }, (_, i) => ({
     id: `${item.id}-ep-${i + 1}`,
     episode_number: i + 1,
